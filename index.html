@@ -1,0 +1,638 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Detektivspiel – JS-Lager 2026</title>
+  <style>
+    :root { --bg:#0b1020; --panel:#121a33; --line:#22305c; --text:#eef; --muted:#aab; --accent:#2a5cff; }
+    body { margin:0; font-family:system-ui, sans-serif; background:var(--bg); color:var(--text); }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 18px; }
+    .row { display:flex; gap:16px; flex-wrap:wrap; align-items:flex-start; }
+    .card { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:14px; }
+    h1,h2 { margin: 0 0 10px; }
+    label { display:block; margin:10px 0 6px; color:var(--muted); }
+    input, select, button {
+      font-size:16px; padding:10px 12px; border-radius:12px;
+      border:1px solid #2a3a6e; background:#0f1730; color:var(--text);
+    }
+    button { cursor:pointer; }
+    button.primary { background:var(--accent); border-color:var(--accent); }
+    button.ghost { background:transparent; }
+    .screen { display:none; }
+    .screen.active { display:block; }
+
+    /* HUD */
+    .hud { display:flex; gap:12px; flex-wrap:wrap; align-items:center; justify-content:space-between; }
+    .pill { display:inline-flex; gap:10px; align-items:center; padding:8px 10px; border-radius:999px; border:1px solid var(--line); background:#0f1730; }
+    .small { font-size:13px; color:var(--muted); }
+    .inv { display:flex; gap:8px; flex-wrap:wrap; }
+    .invItem { padding:6px 10px; border-radius:999px; border:1px solid var(--line); background:#0f1730; font-size:14px; }
+
+    /* Canvas */
+    canvas { width:100%; height:auto; border-radius:16px; border:1px solid var(--line); background:#071026; display:block; }
+
+    /* Modal */
+    .modalBack {
+      position:fixed; inset:0; background:rgba(0,0,0,.55);
+      display:none; align-items:center; justify-content:center; padding:18px;
+    }
+    .modalBack.show { display:flex; }
+    .modal { width:min(560px, 100%); }
+    .modal .actions { display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; }
+    .msg { padding:10px 12px; border-radius:12px; border:1px solid var(--line); background:#0f1730; min-height:44px; }
+
+    .preview {
+      width:220px; height:220px; border-radius:18px;
+      background: radial-gradient(circle at 30% 20%, #2a3a6e, #0f1730);
+      display:flex; align-items:center; justify-content:center; position:relative;
+      border:1px solid var(--line);
+    }
+    .avatar {
+      width:110px; height:140px; border-radius:18px; position:relative;
+      box-shadow: 0 10px 30px rgba(0,0,0,.35);
+      display:flex; align-items:center; justify-content:center; font-weight:700;
+    }
+    .hat { position:absolute; top:-26px; left:10px; right:10px; height:30px; border-radius: 12px 12px 6px 6px; }
+    .acc { position:absolute; bottom:10px; right:10px; font-size:22px; }
+    .badge { font-weight:700; letter-spacing:.4px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- SCREEN: CREATOR -->
+  <div id="creator" class="screen active">
+    <h1>🕵️ Detektiv erstellen</h1>
+    <div class="row">
+      <div class="card" style="flex:1; min-width:280px;">
+        <label>Name</label>
+        <input id="name" placeholder="z.B. Detektiv Fuchs" maxlength="20"/>
+
+        <label>Hut</label>
+        <select id="hat">
+          <option value="fedora">Fedora</option>
+          <option value="cap">Cap</option>
+          <option value="none">Kein Hut</option>
+        </select>
+
+        <label>Mantel-Farbe</label>
+        <select id="coat">
+          <option value="#3b4a6b">Nachtblau</option>
+          <option value="#5b3b6b">Violett</option>
+          <option value="#6b4f3b">Braun</option>
+          <option value="#3b6b4a">Grün</option>
+        </select>
+
+        <label>Accessoire</label>
+        <select id="acc">
+          <option value="🔎">Lupe</option>
+          <option value="📓">Notizbuch</option>
+          <option value="📡">Funkgerät</option>
+        </select>
+
+        <div style="margin-top:14px; display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="primary" id="startBtn">Ins Spiel</button>
+          <button class="ghost" id="loadBtn">Gespeicherten Spielstand laden</button>
+          <button class="ghost" id="wipeBtn">Reset (localStorage)</button>
+        </div>
+        <div class="small" style="margin-top:10px;">
+          Steuerung im Spiel: <b>WASD / Pfeiltasten</b>, Interagieren: <b>E</b>.
+        </div>
+      </div>
+
+      <div class="card" style="width:280px;">
+        <div class="preview">
+          <div class="avatar" id="avatar">
+            <div class="hat" id="hatEl"></div>
+            <div class="acc" id="accEl">🔎</div>
+            <div id="avatarName" style="position:absolute; bottom:-28px; width:100%; text-align:center; font-weight:600; opacity:.9;"></div>
+          </div>
+        </div>
+        <div class="small" style="margin-top:12px;">
+          Tipp: Du kannst später echte Sprites einbauen. Für den Anfang reicht diese “Figur”.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SCREEN: GAME -->
+  <div id="game" class="screen">
+    <div class="card">
+      <div class="hud">
+        <div class="pill">
+          <span>🕵️ <b id="hudName"></b></span>
+          <span class="small" id="hudLook"></span>
+        </div>
+
+        <div class="pill inv" id="inv"></div>
+
+        <div class="pill">
+          <span>🧩 Fall: <span class="badge" id="caseTitle">Verschwundenes Abzeichen</span></span>
+        </div>
+
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button id="saveBtn">Speichern</button>
+          <button id="newBtn">Neuer Detektiv</button>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;">
+        <canvas id="c" width="960" height="520"></canvas>
+      </div>
+
+      <div class="msg" id="msg" style="margin-top:12px;">
+        Lauf herum. Wenn du bei einem Objekt bist, drücke <b>E</b>.
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- MODAL -->
+<div class="modalBack" id="modalBack" role="dialog" aria-modal="true">
+  <div class="card modal" id="modal">
+    <h2 id="modalTitle">Interaktion</h2>
+    <div class="msg" id="modalText" style="margin:10px 0;"></div>
+
+    <div id="puzzleArea" style="display:none;">
+      <label id="puzzleLabel">Antwort</label>
+      <input id="puzzleInput" placeholder="eingeben..." />
+      <div class="small" id="puzzleHint" style="margin-top:6px;"></div>
+    </div>
+
+    <div class="actions" style="margin-top:12px;">
+      <button class="ghost" id="modalClose">Schließen</button>
+      <button class="primary" id="modalOk" style="display:none;">OK</button>
+      <button class="primary" id="puzzleSubmit" style="display:none;">Prüfen</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ----------------------------
+  // STATE + STORAGE
+  // ----------------------------
+  const STORAGE_KEY = "jslager26_detective_save_v1";
+
+  const state = {
+    player: { name:"", hat:"fedora", coat:"#3b4a6b", acc:"🔎", x:120, y:360 },
+    inventory: [],
+    flags: {
+      clue_note: false,
+      has_key: false,
+      box_open: false,
+      prize_claimed: false
+    },
+    prizeCode: null
+  };
+
+  function saveGame() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    toast("✅ Gespeichert.");
+  }
+  function loadGame() {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return false;
+    try {
+      const parsed = JSON.parse(raw);
+      Object.assign(state, parsed);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function wipeGame() {
+    localStorage.removeItem(STORAGE_KEY);
+    toast("🗑️ Speicher gelöscht.");
+  }
+
+  // ----------------------------
+  // CREATOR UI
+  // ----------------------------
+  const el = (id) => document.getElementById(id);
+
+  function updatePreview() {
+    const name = el("name").value.trim();
+    const hat = el("hat").value;
+    const coat = el("coat").value;
+    const acc = el("acc").value;
+
+    el("avatar").style.background = coat;
+    el("accEl").textContent = acc;
+
+    const hatEl = el("hatEl");
+    hatEl.style.display = (hat === "none") ? "none" : "block";
+    hatEl.style.background = (hat === "cap") ? "#1f2a52" : "#0c1020";
+    hatEl.style.height = (hat === "cap") ? "22px" : "30px";
+    hatEl.style.borderRadius = (hat === "cap") ? "14px" : "12px 12px 6px 6px";
+
+    el("avatarName").textContent = name ? name : "—";
+  }
+  ["name","hat","coat","acc"].forEach(id => el(id).addEventListener("input", updatePreview));
+  ["hat","coat","acc"].forEach(id => el(id).addEventListener("change", updatePreview));
+  updatePreview();
+
+  function show(screenId) {
+    document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
+    el(screenId).classList.add("active");
+  }
+
+  el("startBtn").addEventListener("click", () => {
+    state.player.name = el("name").value.trim() || "Detektiv ohne Namen";
+    state.player.hat = el("hat").value;
+    state.player.coat = el("coat").value;
+    state.player.acc = el("acc").value;
+    startGame();
+  });
+
+  el("loadBtn").addEventListener("click", () => {
+    if (loadGame()) {
+      toast("✅ Spielstand geladen.");
+      startGame(true);
+    } else {
+      toast("⚠️ Kein Spielstand gefunden.");
+    }
+  });
+
+  el("wipeBtn").addEventListener("click", () => {
+    wipeGame();
+  });
+
+  // ----------------------------
+  // GAME UI (HUD)
+  // ----------------------------
+  function renderHUD() {
+    el("hudName").textContent = state.player.name;
+    el("hudLook").textContent = `Hut: ${state.player.hat} • Mantel: ${state.player.coat} • ${state.player.acc}`;
+    el("inv").innerHTML = state.inventory.length
+      ? state.inventory.map(i => `<span class="invItem">${i}</span>`).join("")
+      : `<span class="small">Inventar: (leer)</span>`;
+  }
+
+  el("saveBtn").addEventListener("click", saveGame);
+  el("newBtn").addEventListener("click", () => {
+    // zurück zum Creator (Spielstand bleibt, außer du wipest)
+    show("creator");
+  });
+
+  function toast(text) {
+    el("msg").innerHTML = text;
+  }
+
+  // ----------------------------
+  // CANVAS WORLD
+  // ----------------------------
+  const canvas = el("c");
+  const ctx = canvas.getContext("2d");
+
+  const keys = new Set();
+
+  window.addEventListener("keydown", (e) => {
+    const k = e.key.toLowerCase();
+    if (["w","a","s","d","arrowup","arrowleft","arrowdown","arrowright","e"].includes(k)) {
+      e.preventDefault();
+      keys.add(k);
+    }
+    if (k === "e") tryInteract();
+  });
+  window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+
+  // Hotspots: Rechtecke in der Welt
+  const hotspots = [
+    {
+      id: "hut",
+      name: "Info-Hütte",
+      rect: { x: 90, y: 110, w: 240, h: 140 },
+      interact: () => {
+        state.flags.clue_note = true;
+        addToInvOnce("📝 Notiz");
+        openModal({
+          title: "Info-Hütte",
+          text: "Du findest eine Notiz: „Der Schlüssel ist dort, wo man sich wäscht.“",
+          okText: "Alles klar"
+        });
+      }
+    },
+    {
+      id: "wash",
+      name: "Waschplatz",
+      rect: { x: 700, y: 320, w: 190, h: 110 },
+      interact: () => {
+        if (!state.flags.clue_note) {
+          openModal({ title:"Waschplatz", text:"Hier ist alles nass… aber ohne Hinweis weißt du nicht, wonach du suchst." });
+          return;
+        }
+        if (!state.flags.has_key) {
+          state.flags.has_key = true;
+          addToInvOnce("🗝️ Schlüssel");
+          openModal({ title:"Waschplatz", text:"Unter einem Eimer findest du einen kleinen Schlüssel!" });
+        } else {
+          openModal({ title:"Waschplatz", text:"Hier war der Schlüssel. Mehr ist nicht zu finden." });
+        }
+      }
+    },
+    {
+      id: "box",
+      name: "Kiste",
+      rect: { x: 430, y: 300, w: 190, h: 140 },
+      interact: () => {
+        if (!state.flags.has_key) {
+          openModal({ title:"Kiste", text:"Die Kiste ist verschlossen. Du brauchst einen Schlüssel." });
+          return;
+        }
+        if (state.flags.box_open) {
+          openModal({ title:"Kiste", text:"Die Kiste ist offen. Das Abzeichen ist weg… nur ein Zahlenschloss ist noch da." });
+          return;
+        }
+
+        // Puzzle: Kombi eingeben
+        openPuzzle({
+          title: "Kiste – Zahlenschloss",
+          text: "Du steckst den Schlüssel ein. Jetzt verlangt das Zahlenschloss eine 3-stellige Kombination.",
+          label: "3-stellige Kombi",
+          hint: "Tipp: Das ist aktuell ein Demo-Rätsel. Lösung: 726",
+          check: (answer) => answer === "726",
+          onSuccess: () => {
+            state.flags.box_open = true;
+            addToInvOnce("🏅 Abzeichen");
+            openModal({
+              title:"Kiste geöffnet!",
+              text:"Drinnen liegt das verschwundene Abzeichen. Fall gelöst!",
+              okText:"Weiter"
+            }, () => {
+              // Finale Belohnung starten
+              awardPrize();
+            });
+          }
+        });
+      }
+    }
+  ];
+
+  function addToInvOnce(item) {
+    if (!state.inventory.includes(item)) state.inventory.push(item);
+    renderHUD();
+  }
+
+  function playerRect() {
+    return { x: state.player.x - 14, y: state.player.y - 18, w: 28, h: 36 };
+  }
+
+  function intersects(r1, r2) {
+    return !(r1.x+r1.w < r2.x || r2.x+r2.w < r1.x || r1.y+r1.h < r2.y || r2.y+r2.h < r1.y);
+  }
+
+  function nearestHotspot() {
+    const p = playerRect();
+    // Interaktionszone: leicht größer
+    const zone = { x: p.x-10, y: p.y-10, w: p.w+20, h: p.h+20 };
+    return hotspots.find(h => intersects(zone, h.rect)) || null;
+  }
+
+  function tryInteract() {
+    const h = nearestHotspot();
+    if (!h) return toast("❔ Nichts zum Interagieren in der Nähe.");
+    h.interact();
+  }
+
+  function step() {
+    const speed = 2.4;
+    let vx = 0, vy = 0;
+
+    if (keys.has("w") || keys.has("arrowup")) vy -= speed;
+    if (keys.has("s") || keys.has("arrowdown")) vy += speed;
+    if (keys.has("a") || keys.has("arrowleft")) vx -= speed;
+    if (keys.has("d") || keys.has("arrowright")) vx += speed;
+
+    state.player.x = clamp(state.player.x + vx, 20, canvas.width - 20);
+    state.player.y = clamp(state.player.y + vy, 40, canvas.height - 20);
+
+    draw();
+    requestAnimationFrame(step);
+  }
+
+  function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+  function draw() {
+    // Background (simple cartoony)
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    // Sky
+    ctx.fillStyle = "#0e2a55";
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+
+    // Hills
+    ctx.fillStyle = "#0b3a2f";
+    circle(180, 520, 340);
+    circle(520, 560, 420);
+    circle(920, 540, 380);
+
+    // Ground
+    ctx.fillStyle = "#1b6b4a";
+    ctx.fillRect(0, 250, canvas.width, canvas.height-250);
+
+    // Path
+    ctx.fillStyle = "#c8b58a";
+    roundRect(0, 420, canvas.width, 60, 20); ctx.fill();
+
+    // Draw hotspots (as buildings/objects)
+    hotspots.forEach(h => drawHotspot(h));
+
+    // Player
+    drawPlayer();
+
+    // Interaction hint
+    const h = nearestHotspot();
+    if (h) {
+      ctx.fillStyle = "rgba(0,0,0,.45)";
+      roundRect(16, 16, 420, 36, 12); ctx.fill();
+      ctx.fillStyle = "#eef";
+      ctx.font = "16px system-ui";
+      ctx.fillText(`Drücke E um zu interagieren: ${h.name}`, 28, 40);
+    }
+  }
+
+  function circle(x,y,r) {
+    ctx.beginPath();
+    ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.fill();
+  }
+
+  function roundRect(x,y,w,h,r) {
+    ctx.beginPath();
+    ctx.moveTo(x+r,y);
+    ctx.arcTo(x+w,y,x+w,y+h,r);
+    ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r);
+    ctx.arcTo(x,y,x+w,y,r);
+    ctx.closePath();
+  }
+
+  function drawHotspot(h) {
+    const {x,y,w,h:hh} = h.rect;
+
+    // Base "object"
+    ctx.fillStyle = "rgba(255,255,255,.12)";
+    roundRect(x,y,w,hh,16); ctx.fill();
+
+    // Label
+    ctx.fillStyle = "rgba(0,0,0,.35)";
+    roundRect(x+10, y+10, w-20, 30, 10); ctx.fill();
+    ctx.fillStyle = "#eef";
+    ctx.font = "15px system-ui";
+    ctx.fillText(h.name, x+18, y+31);
+
+    // Simple icon hints
+    ctx.font = "28px system-ui";
+    const icon = h.id === "hut" ? "🏠" : h.id === "wash" ? "🚿" : "📦";
+    ctx.fillText(icon, x + w - 46, y + hh - 18);
+
+    // Special: show if opened
+    if (h.id === "box" && state.flags.box_open) {
+      ctx.font = "18px system-ui";
+      ctx.fillText("✅", x + 16, y + hh - 16);
+    }
+  }
+
+  function drawPlayer() {
+    const p = state.player;
+    // Shadow
+    ctx.fillStyle = "rgba(0,0,0,.25)";
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y+12, 16, 8, 0, 0, Math.PI*2);
+    ctx.fill();
+
+    // Body
+    ctx.fillStyle = p.coat;
+    roundRect(p.x-14, p.y-22, 28, 40, 10); ctx.fill();
+
+    // Head
+    ctx.fillStyle = "#f2d4b0";
+    ctx.beginPath();
+    ctx.arc(p.x, p.y-30, 12, 0, Math.PI*2);
+    ctx.fill();
+
+    // Hat
+    if (p.hat !== "none") {
+      ctx.fillStyle = (p.hat === "cap") ? "#1f2a52" : "#0c1020";
+      roundRect(p.x-16, p.y-48, 32, p.hat === "cap" ? 10 : 14, 6); ctx.fill();
+      if (p.hat === "fedora") {
+        ctx.fillRect(p.x-20, p.y-36, 40, 4);
+      }
+    }
+
+    // Accessory indicator
+    ctx.font = "18px system-ui";
+    ctx.fillText(p.acc, p.x+18, p.y-6);
+  }
+
+  // ----------------------------
+  // MODAL + PUZZLES
+  // ----------------------------
+  function openModal({ title, text, okText }, afterOk) {
+    el("modalTitle").textContent = title || "Info";
+    el("modalText").textContent = text || "";
+    el("puzzleArea").style.display = "none";
+    el("modalOk").style.display = okText ? "inline-block" : "none";
+    el("modalOk").textContent = okText || "OK";
+    el("puzzleSubmit").style.display = "none";
+
+    el("modalBack").classList.add("show");
+
+    const okHandler = () => {
+      closeModal();
+      el("modalOk").removeEventListener("click", okHandler);
+      if (afterOk) afterOk();
+    };
+
+    if (okText) el("modalOk").addEventListener("click", okHandler);
+  }
+
+  function openPuzzle({ title, text, label, hint, check, onSuccess }) {
+    el("modalTitle").textContent = title || "Rätsel";
+    el("modalText").textContent = text || "";
+    el("puzzleArea").style.display = "block";
+    el("puzzleLabel").textContent = label || "Antwort";
+    el("puzzleHint").textContent = hint || "";
+    el("puzzleInput").value = "";
+    el("puzzleInput").focus();
+
+    el("modalOk").style.display = "none";
+    el("puzzleSubmit").style.display = "inline-block";
+
+    el("modalBack").classList.add("show");
+
+    const submit = () => {
+      const ans = el("puzzleInput").value.trim();
+      if (check(ans)) {
+        closeModal();
+        el("puzzleSubmit").removeEventListener("click", submit);
+        if (onSuccess) onSuccess();
+      } else {
+        el("modalText").textContent = "❌ Falsch. Versuch’s nochmal.";
+        el("puzzleInput").select();
+      }
+    };
+
+    el("puzzleSubmit").addEventListener("click", submit);
+    el("puzzleInput").addEventListener("keydown", function onEnter(e){
+      if (e.key === "Enter") submit();
+    }, { once:false });
+  }
+
+  function closeModal() {
+    el("modalBack").classList.remove("show");
+  }
+  el("modalClose").addEventListener("click", closeModal);
+  el("modalBack").addEventListener("click", (e) => {
+    if (e.target === el("modalBack")) closeModal();
+  });
+
+  // ----------------------------
+  // PRIZE (Option A)
+  // ----------------------------
+  function genPrizeCode() {
+    // Einfacher, aber "nett": JS26-XXXX-YYYY
+    const rand = () => Math.floor(Math.random()*36).toString(36).toUpperCase();
+    const block = (n) => Array.from({length:n}, rand).join("");
+    return `JS26-${block(4)}-${block(4)}`;
+  }
+
+  function awardPrize() {
+    if (state.flags.prize_claimed && state.prizeCode) {
+      openModal({
+        title:"🎁 Preis bereits geholt",
+        text:`Dein Code ist: ${state.prizeCode}\n\nZeig ihn am Jungscharlager vor, um deinen Preis einzulösen.`,
+        okText:"OK"
+      });
+      return;
+    }
+    state.prizeCode = genPrizeCode();
+    state.flags.prize_claimed = true;
+    saveGame();
+
+    openModal({
+      title:"🎉 Glückwunsch!",
+      text:`Du hast den Fall gelöst.\n\nDein Preis-Code:\n${state.prizeCode}\n\n➡️ Am Jungscharlager vorzeigen (einmal einlösbar).`,
+      okText:"Verstanden"
+    });
+  }
+
+  // ----------------------------
+  // START GAME
+  // ----------------------------
+  function startGame(fromLoad=false) {
+    renderHUD();
+    show("game");
+    if (!fromLoad) saveGame();
+    toast("Lauf herum. Bei Info-Hütte → Hinweis holen. Dann Waschplatz → Schlüssel. Dann Kiste → Rätsel.");
+    requestAnimationFrame(step);
+  }
+
+  // Auto-load if exists? (optional)
+  // if (loadGame()) startGame(true);
+
+</script>
+</body>
+</html>
